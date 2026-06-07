@@ -1048,6 +1048,11 @@ def llm_call(url: str, model: str, messages: List[Dict], temperature: float = LL
         if max_tokens and max_tokens > 0:
             tok_key = "max_completion_tokens" if _uses_max_completion_tokens(model) else "max_tokens"
             payload[tok_key] = max_tokens
+    from src import model_io_log
+    model_io_log.log_request(
+        provider=provider, model=model, url=target_url,
+        messages=messages_copy, prompt_type=prompt_type, stream=False,
+    )
     try:
         note_model_activity(target_url, model)
         r = httpx.post(target_url, headers=h, json=payload, timeout=timeout)
@@ -1202,6 +1207,12 @@ async def llm_call_async(
     if _is_host_dead(target_url):
         raise HTTPException(503, f"Upstream {_host_key(target_url)} marked unreachable (cooldown active)")
 
+    from src import model_io_log
+    model_io_log.log_request(
+        provider=provider, model=model, url=target_url,
+        messages=messages_copy, prompt_type=prompt_type, stream=False,
+    )
+
     call_timeout = httpx.Timeout(connect=3.0, read=float(timeout), write=10.0, pool=5.0)
     attempt = 0
     while attempt < max_retries:
@@ -1266,6 +1277,14 @@ async def stream_llm(url: str, model: str, messages: List[Dict], temperature: fl
     """
     provider = _detect_provider(url)
     messages_copy = _sanitize_llm_messages(messages)
+
+    # Log exactly what goes INTO the model — system prompt, conversation, and the
+    # tool calls + tool results embedded in `messages_copy` (search output etc.),
+    # plus the tool schema. Input only; never logs auth headers. See model_io_log.
+    from src import model_io_log
+    model_io_log.log_request(provider=provider, model=model, url=url,
+                             messages=messages_copy, tools=tools,
+                             prompt_type=prompt_type, stream=True)
 
     # Consolidate multiple system messages into one at the start.
     # Some models (e.g. Qwen3.5) reject system messages that aren't first.
