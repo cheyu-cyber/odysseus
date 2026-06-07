@@ -63,9 +63,10 @@ services:
       # Find yours with:  id -u  /  id -g
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}
+    # searxng dependency removed — the bundled searxng is disabled below, so
+    # odysseus must be able to boot without it. Web search uses the built-in
+    # DuckDuckGo fallback (search_fallback_chain in data/settings.json).
     depends_on:
-      searxng:
-        condition: service_healthy
       chromadb:
         condition: service_started
     restart: unless-stopped
@@ -81,6 +82,11 @@ services:
     restart: unless-stopped
 
   searxng:
+    # DISABLED — kept here for reference but NOT started by a normal
+    # `docker compose up` (odysseus uses its built-in DuckDuckGo search, and
+    # search_url already pointed elsewhere, so this container was unused).
+    # Re-enable on demand with:  docker compose --profile search up -d searxng
+    profiles: ["search"]
     # Pinned, not :latest — odysseus waits on searxng's healthcheck
     # (depends_on: condition: service_healthy), so a broken upstream `latest`
     # tag blocks the whole app from starting. 2026.6.2 crashes on boot with
@@ -101,7 +107,10 @@ services:
         fi
         exec /usr/local/searxng/entrypoint.sh
     ports:
-      - "127.0.0.1:8080:8080"
+      # Host-side moved 8080->8089 to avoid a clash with watchparty (which the
+      # Cloudflare tunnel serves on 127.0.0.1:8080). Container port unchanged;
+      # odysseus reaches searxng over the compose network, so this is debug-only.
+      - "127.0.0.1:8089:8080"
     volumes:
       - searxng-data:/etc/searxng
       - ./config/searxng/settings.yml:/tmp/searxng-settings.yml.template:ro,z
